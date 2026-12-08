@@ -3,7 +3,8 @@ export const CFG = {
   worker: '',
 
   // Demo-modus: crypto-paren die altijd werken, geen key nodig.
-  demoSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT'],
+  demoSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT',
+                'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'DOTUSDT', 'LINKUSDT'],
   // Productie: US-aandelen (vereist worker + Polygon/Twelve Data keys).
   prodSymbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ'],
 
@@ -20,4 +21,9 @@ export const CFG = {
 };
 
 export const isDemo = () => !CFG.worker;
+
 export const symbols = () => isDemo() ? CFG.demoSymbols : CFG.prodSymbols;
+
+export const allSymbols = () => isDemo()
+  ? [...CFG.demoSymbols, 'AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ']
+  : CFG.prodSymbols;

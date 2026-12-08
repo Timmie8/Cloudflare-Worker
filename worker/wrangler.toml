@@ -2,9 +2,6 @@ name = "ledgeflow"
 main = "proxy.js"
 compatibility_date = "2026-01-01"
 
-[vars]
-# Publieke vars (geen secrets)
-
 # Secrets zet je via:
 #   wrangler secret put POLYGON_KEY
-#   wrangler secret put TD_KEY
+#   wrangler secret put FINNHUB_KEY

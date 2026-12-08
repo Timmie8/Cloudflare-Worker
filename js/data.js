@@ -53,6 +53,7 @@ async function binance(symbol, tf, n) {
   const url = `https://api.binance.com/api/v3/klines`
     + `?symbol=${symbol}&interval=${tf}m&limit=${Math.min(n, 1000)}`;
   const j = await (await fetch(url)).json();
+  if (!Array.isArray(j)) throw new Error('Binance: ongeldig symbool of API-fout');
   return j.map(k => ({
     t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5]
   }));
@@ -90,5 +91,3 @@ export function bySession(bars) {
   }
   return m;
 }
-  return m;
-};

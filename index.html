@@ -1,0 +1,13 @@
+<script src="https://unpkg.com/lightweight-charts@5/dist/lightweight-charts.standalone.production.js"></script>
+<div id="chart" style="height:460px"></div>
+<canvas id="oc" width="420" height="140"></canvas>
+<div id="panel"></div>
+<script type="module">
+  import { CFG } from './js/config.js';
+  import { getBars } from './js/data.js';
+  import { buildDataset } from './js/model.js';
+  import { evaluate } from './js/signals.js';
+  import { mountChart, render, drawOC } from './js/ui.js';
+  // bootstrap: getBars → contexts → buildDataset → evaluate → render
+  // (ctxAt(i) bouwt ATR/VWAP/RVOL/ledges + resamples; cachet profiel per 6 bars)
+</script>

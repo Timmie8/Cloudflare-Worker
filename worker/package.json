@@ -1,0 +1,9 @@
+{
+  "name": "ledgeflow-worker",
+  "version": "1.0.0",
+  "main": "proxy.js",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  }
+}

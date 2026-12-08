@@ -169,7 +169,13 @@ async function refresh() {
     $('ts').textContent = new Date().toLocaleTimeString();
   } catch (e) {
     console.error(e);
-    $('feed').textContent = 'fout: ' + e.message;
+    const sourceLabel = {
+  binance: 'Binance',
+  yahoo: 'Yahoo Finance',
+  finnhub: 'Finnhub',
+  polygon: 'Polygon'
+}[source] || source;
+$('feed').textContent = `${sourceLabel}${stale ? ' (stale)' : ''}`;
     $('feed').style.color = '#ef5350';
   }
 }

@@ -1,5 +1,4 @@
-// Cloudflare Worker: gratis proxy + cache. Zet secrets: POLYGON_KEY, TD_KEY
-const ORIGIN = 'https://<jouw-user>.github.io'; // of '*' tijdens development
+const ORIGIN = '*'; // vervang door 'https://<jouw-user>.github.io' in productie
 const TTL = { 1: 45, 5: 120, 15: 300, 60: 900 };
 
 const cors = {
@@ -43,20 +42,25 @@ const withCors = r => { const x = new Response(r.body, r);
   Object.entries(cors).forEach(([k, v]) => x.headers.set(k, v)); return x; };
 
 async function polygon(sym, tf, n, key) {
+  if (!key) throw new Error('no polygon key');
   const to = Date.now(), from = to - n * tf * 60000 * 1.8 - 864e5 * 5;
   const url = `https://api.polygon.io/v2/aggs/ticker/${sym}/range/${tf}/minute/`
     + `${from}/${to}?adjusted=true&sort=asc&limit=50000&apiKey=${key}`;
   const j = await (await fetch(url)).json();
-  return (j.results || []).map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+  return (j.results || []).map(b => ({
+    t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v
+  }));
 }
 
 async function twelve(sym, tf, n, key) {
+  if (!key) throw new Error('no td key');
   const url = `https://api.twelvedata.com/time_series?symbol=${sym}`
-    + `&interval=${tf}min&outputsize=${Math.min(n, 5000)}&format=JSON&apikey=${key}`;
+    + `&interval=${tf}min&outputsize=${Math.min(n, 5000)}`
+    + `&format=JSON&timezone=UTC&apikey=${key}`;
   const j = await (await fetch(url)).json();
   if (!j.values) throw new Error(j.message || 'td error');
   return j.values.map(b => ({
-    t: Date.parse(b.datetime.replace(' ', 'T') + 'Z'), // TD levert ET; zie opmerking
+    t: Date.parse(b.datetime.replace(' ', 'T') + 'Z'),
     o: +b.open, h: +b.high, l: +b.low, c: +b.close, v: +b.volume
   })).reverse();
 }
@@ -65,7 +69,9 @@ async function yahoo(sym, tf, n) {
   const range = tf <= 1 ? '5d' : '1mo';
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${sym}`
     + `?interval=${tf}m&range=${range}`;
-  const j = await (await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' } })).json();
+  const j = await (await fetch(url, {
+    headers: { 'user-agent': 'Mozilla/5.0' }
+  })).json();
   const r = j.chart?.result?.[0]; if (!r) throw new Error('yahoo');
   const q = r.indicators.quote[0];
   return r.timestamp.map((t, i) => ({

@@ -57,9 +57,6 @@ export function render(v, bars, sig, ctx) {
 
   if (sig && sig.state !== 'NONE') {
     const conf = sig.state === 'CONFIRMED';
-    if (!v.markers) v.markers = LC.createSeriesMarkers
-      ? LC.createSeriesMarkers(v.candles, [])
-      : v.candles.setMarkers?.([]);
     const markers = [{
       time: sig.t / 1000,
       position: sig.dir > 0 ? 'belowBar' : 'aboveBar',
@@ -68,7 +65,6 @@ export function render(v, bars, sig, ctx) {
       text: `${sig.state} ${sig.fused} · ${sig.timeStopBars * CFG.baseTf}m`
     }];
     if (v.candles.setMarkers) v.candles.setMarkers(markers);
-    else if (v.markers?.setMarkers) v.markers.setMarkers(markers);
 
     if (conf) [sig.stop, sig.target].forEach((p, k) =>
       v.lines.push(v.candles.createPriceLine({
@@ -79,7 +75,6 @@ export function render(v, bars, sig, ctx) {
       })));
   } else {
     if (v.candles.setMarkers) v.candles.setMarkers([]);
-    else if (v.markers?.setMarkers) v.markers.setMarkers([]);
   }
 }
 

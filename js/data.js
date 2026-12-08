@@ -1,4 +1,4 @@
-import { CFG, isDemo } from './config.js';
+import { CFG, isDemo, isCrypto, isStock } from './config.js';
 
 const mem = new Map();
 
@@ -23,7 +23,7 @@ export function sessionStart(t) {
   return guess + (570 - g) * 60000;
 }
 
-// --- Feed ---
+// --- Feed met fallback chain ---
 export async function getBars(symbol, tf = CFG.baseTf, n = 3000) {
   const key = `${symbol}:${tf}`;
   const c = mem.get(key);
@@ -31,31 +31,107 @@ export async function getBars(symbol, tf = CFG.baseTf, n = 3000) {
     return { bars: c.bars, source: c.source, stale: false };
 
   let bars, source;
-  try {
-    if (isDemo()) {
-      bars = await binance(symbol, tf, n);
-      source = 'binance';
-    } else {
-      const r = await fetch(`${CFG.worker}/bars?symbol=${symbol}&tf=${tf}&n=${n}`);
-      const j = await r.json();
-      if (!j.bars?.length) throw new Error(j.error || 'no bars');
-      bars = j.bars; source = j.source;
-    }
-    mem.set(key, { at: Date.now(), bars, source, stale: false });
-    return { bars, source, stale: false };
-  } catch (e) {
-    if (c) return { bars: c.bars, source: c.source, stale: true };
-    throw e;
+
+  // Probeer in volgorde: Binance → Yahoo → Finnhub
+  const attempts = [];
+
+  if (isCrypto(symbol)) {
+    attempts.push(() => binance(symbol, tf, n));
   }
+
+  if (isStock(symbol) || isCrypto(symbol)) {
+    attempts.push(() => yahoo(symbol, tf, n));
+    if (CFG.finnhubKey) attempts.push(() => finnhub(symbol, tf, n));
+  }
+
+  for (const attempt of attempts) {
+    try {
+      bars = await attempt();
+      if (bars?.length) {
+        source = attempt.name || 'unknown';
+        break;
+      }
+    } catch (e) {
+      console.warn(`Data source failed:`, e.message);
+    }
+  }
+
+  if (!bars?.length) {
+    if (c) return { bars: c.bars, source: c.source, stale: true };
+    throw new Error(`Geen data voor ${symbol}. Probeer een ander symbool.`);
+  }
+
+  mem.set(key, { at: Date.now(), bars, source, stale: false });
+  return { bars, source, stale: false };
 }
 
+// --- Binance (crypto, geen key) ---
 async function binance(symbol, tf, n) {
   const url = `https://api.binance.com/api/v3/klines`
     + `?symbol=${symbol}&interval=${tf}m&limit=${Math.min(n, 1000)}`;
   const j = await (await fetch(url)).json();
-  if (!Array.isArray(j)) throw new Error('Binance: ongeldig symbool of API-fout');
+  if (!Array.isArray(j)) throw new Error('Binance: ongeldig symbool');
   return j.map(k => ({
     t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5]
+  }));
+}
+
+// --- Yahoo Finance (gratis, geen key, via worker of direct) ---
+async function yahoo(symbol, tf, n) {
+  const range = tf <= 1 ? '5d' : tf <= 5 ? '5d' : '1mo';
+  let url;
+
+  if (isDemo() && !CFG.worker) {
+    // Directe Yahoo call (kan CORS issues geven)
+    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}`
+      + `?interval=${tf}m&range=${range}`;
+    const j = await (await fetch(url, {
+      headers: { 'user-agent': 'Mozilla/5.0' }
+    })).json();
+    return parseYahoo(j);
+  } else {
+    // Via worker (voorkomt CORS)
+    url = `${CFG.worker}/yahoo?symbol=${symbol}&tf=${tf}&range=${range}`;
+    const j = await (await fetch(url)).json();
+    return parseYahoo(j);
+  }
+}
+
+function parseYahoo(j) {
+  const r = j.chart?.result?.[0];
+  if (!r) throw new Error('Yahoo: geen data');
+  const q = r.indicators.quote[0];
+  if (!q?.open?.length) throw new Error('Yahoo: lege data');
+  return r.timestamp.map((t, i) => ({
+    t: t * 1000,
+    o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i],
+    v: q.volume[i] || 0
+  })).filter(b => b.o != null && b.h != null);
+}
+
+// --- Finnhub (vereist key, gratis tier) ---
+async function finnhub(symbol, tf, n) {
+  if (!CFG.finnhubKey) throw new Error('Finnhub: geen key');
+
+  const resolution = tf <= 1 ? '1' : tf <= 5 ? '5' : tf <= 15 ? '15' : '60';
+  const to = Math.floor(Date.now() / 1000);
+  const from = to - n * tf * 60;
+
+  let url;
+  if (isDemo() && !CFG.worker) {
+    url = `https://finnhub.io/api/v1/stock/candle`
+      + `?symbol=${symbol}&resolution=${resolution}&from=${from}&to=${to}`
+      + `&token=${CFG.finnhubKey}`;
+  } else {
+    url = `${CFG.worker}/finnhub?symbol=${symbol}&tf=${tf}&n=${n}`;
+  }
+
+  const j = await (await fetch(url)).json();
+  if (j.s !== 'ok') throw new Error(`Finnhub: ${j.s || 'error'}`);
+
+  return j.t.map((t, i) => ({
+    t: t * 1000,
+    o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i]
   }));
 }
 

@@ -1,13 +1,99 @@
-<script src="https://unpkg.com/lightweight-charts@5/dist/lightweight-charts.standalone.production.js"></script>
-<div id="chart" style="height:460px"></div>
-<canvas id="oc" width="420" height="140"></canvas>
-<div id="panel"></div>
-<script type="module">
-  import { CFG } from './js/config.js';
-  import { getBars } from './js/data.js';
-  import { buildDataset } from './js/model.js';
-  import { evaluate } from './js/signals.js';
-  import { mountChart, render, drawOC } from './js/ui.js';
-  // bootstrap: getBars → contexts → buildDataset → evaluate → render
-  // (ctxAt(i) bouwt ATR/VWAP/RVOL/ledges + resamples; cachet profiel per 6 bars)
-</script>
+
+---
+
+## `index.html`
+
+```html
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LedgeFlow-OC</title>
+<script src="https://unpkg.com/lightweight-charts@5.0.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root { --bg:#0d1117; --fg:#c9d1d9; --muted:#8b949e; --line:#30363d;
+          --up:#26a69a; --dn:#ef5350; --gold:#f0b72f; --blue:#58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:13px/1.4 system-ui,-apple-system,sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 14px;
+           border-bottom:1px solid var(--line); }
+  header select, header button { background:#161b22; color:var(--fg);
+           border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  header button:hover { border-color:var(--blue); }
+  .pill { font-size:11px; padding:2px 8px; border-radius:10px; }
+  .pill.dev  { background:#6e7681; }
+  .pill.arm  { background:#8957e5; }
+  .pill.conf { background:var(--up); color:#000; }
+  .pill.none { background:#21262d; color:var(--muted); }
+  .pill.stale{ background:#9e6a03; color:#000; }
+  main { display:grid; grid-template-columns: 1fr 340px; gap:0; }
+  #chart { height:520px; border-right:1px solid var(--line); }
+  aside { padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .card { background:#161b22; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .card h3 { margin:0 0 6px; font-size:11px; color:var(--muted);
+             text-transform:uppercase; letter-spacing:.5px; }
+  .row { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+  .row + .row { margin-top:3px; }
+  .gates span { display:inline-block; width:10px; height:10px; border-radius:2px;
+                margin-right:4px; vertical-align:middle; }
+  .gates .on  { background:var(--up); }
+  .gates .off { background:#21262d; border:1px solid var(--line); }
+  canvas { display:block; width:100%; }
+  footer { padding:8px 14px; color:var(--muted); font-size:11px;
+           border-top:1px solid var(--line); }
+  .feed { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+
+<header>
+  <strong>LedgeFlow-OC</strong>
+  <select id="symbol"></select>
+  <span id="state" class="pill none">—</span>
+  <span id="feed" class="feed"></span>
+  <button id="refresh">Refresh</button>
+  <span style="margin-left:auto" class="feed" id="ts"></span>
+</header>
+
+<main>
+  <div id="chart"></div>
+  <aside>
+    <div class="card">
+      <h3>Multi-horizon scores</h3>
+      <div class="row"><span>5m</span><span id="s5">—</span></div>
+      <div class="row"><span>15m</span><span id="s15">—</span></div>
+      <div class="row"><span>60m</span><span id="s60">—</span></div>
+      <div class="row"><span><strong>fused</strong></span><strong id="sf">—</strong></div>
+    </div>
+    <div class="card">
+      <h3>Setup</h3>
+      <div class="row"><span>Entry</span><span id="entry">—</span></div>
+      <div class="row"><span>Stop</span><span id="stop">—</span></div>
+      <div class="row"><span>Target</span><span id="target">—</span></div>
+      <div class="row"><span>Time stop</span><span id="tstop">—</span></div>
+      <div class="row"><span>Patterns</span><span id="pats">—</span></div>
+    </div>
+    <div class="card">
+      <h3>Gates</h3>
+      <div id="gates" class="gates"></div>
+    </div>
+    <div class="card">
+      <h3>Opportunity Curve (LCB in R)</h3>
+      <canvas id="oc" width="300" height="130"></canvas>
+      <div class="row" style="margin-top:6px">
+        <span>Best horizon</span><span id="best">—</span>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  Demo-modus: Binance crypto (geen key). Voor US-aandelen: deploy Cloudflare Worker
+  (zie README) en vul <code>CFG.worker</code> in.
+</footer>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,15 +1,23 @@
 export const CFG = {
-  // Vul je worker URL in na deploy. Leeg = demo-modus (Binance crypto).
+  // Worker URL (optioneel, voor Yahoo Finance + Finnhub fallback)
   worker: '',
 
-  // Demo-modus: crypto-paren die altijd werken, geen key nodig.
-  demoSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT',
-                'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'DOTUSDT', 'LINKUSDT'],
-  // Productie: US-aandelen (vereist worker + Polygon/Twelve Data keys).
-  prodSymbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ'],
+  // Finnhub API key (gratis van finnhub.io)
+  finnhubKey: '',
+
+  // Demo-modus: crypto + Yahoo Finance (geen key nodig)
+  demoSymbols: [
+    'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT',
+    'ADAUSDT', 'DOGEUSDT', 'AVAXUSDT', 'DOTUSDT', 'LINKUSDT',
+    'AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ'
+  ],
+
+  // Productie: alle symbolen
+  prodSymbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ',
+                'BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
 
   baseTf: 5,
-  horizons: [3, 6, 12, 24, 48],      // bars van 5m → 15/30/60/120/240 min
+  horizons: [3, 6, 12, 24, 48],
   atrLen: 14, stopATR: 1.0, targetR: 1.5,
   k: 120, minNeff: 40, minLCB: 0.10, confZ: 1.645,
   costBps: 3,
@@ -17,13 +25,18 @@ export const CFG = {
   profileSessions: 3, binATR: 0.10,
   tfWeights: { 5: 0.20, 15: 0.35, 60: 0.45 },
   pollMs: 20000,
-  demoPollMs: 5000,
+  demoPollMs: 10000,
 };
 
 export const isDemo = () => !CFG.worker;
 
 export const symbols = () => isDemo() ? CFG.demoSymbols : CFG.prodSymbols;
 
-export const allSymbols = () => isDemo()
-  ? [...CFG.demoSymbols, 'AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ']
-  : CFG.prodSymbols;
+export const allSymbols = () => [...CFG.demoSymbols, ...CFG.prodSymbols]
+  .filter((v, i, a) => a.indexOf(v) === i);
+
+// Detecteer of symbool crypto of aandeel is
+export const isCrypto = (sym) => /^(BTC|ETH|SOL|BNB|XRP|ADA|DOGE|AVAX|DOT|LINK|MATIC|LTC|ATOM|UNI|SHIB)[A-Z]{0,3}USDT$/i.test(sym)
+  || sym.endsWith('USDT') || sym.endsWith('BUSD');
+
+export const isStock = (sym) => /^[A-Z]{1,5}$/.test(sym) && !isCrypto(sym);

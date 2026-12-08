@@ -44,7 +44,6 @@ export function evaluate(symbol, bars, ctxAt, ds, live = false) {
   const best = oc.reduce((a, b) => b.lcb > a.lcb ? b : a);
 
   const { min } = etParts(c.t);
-  // Crypto draait 24/7; voor aandelen: 09:35–15:50 ET
   const inSession = min >= 575 && min <= 950;
   const gates = {
     barClosed: !live,
@@ -53,7 +52,7 @@ export function evaluate(symbol, bars, ctxAt, ds, live = false) {
     sample: best.nEff >= CFG.minNeff,
     volume: ctx.rvol >= 1.2,
     ledge: !!ledge,
-    session: true, // crypto 24/7; voor aandelen: inSession
+    session: true,
   };
   const confirmed = Object.values(gates).every(Boolean);
 

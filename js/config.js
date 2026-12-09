@@ -1,6 +1,6 @@
 export const CFG = {
-  // Plak hier je gratis Finnhub API key (van finnhub.io)
-  finnhubKey: 'd5h3vm9r01qll3dlm2sgd5h3vm9r01qll3dlm2t0', 
+  // Plak hier je gratis Twelve Data API key
+  twelveDataKey: 'f3c9d7165b83421ab2c38d58f98721e3', 
   
   symbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'AMD', 'SPY', 'QQQ', 'BTCUSDT', 'ETHUSDT'],
   baseTf: 5,
@@ -11,8 +11,7 @@ export const CFG = {
   riskPct: 0.5, maxConcurrent: 3, dailyStopR: -3,
   profileSessions: 3, binATR: 0.10,
   tfWeights: { 5: 0.20, 15: 0.35, 60: 0.45 },
-  // 20 seconden = 3 calls per minuut. Ruim onder de 60/min limiet van Finnhub gratis tier.
-  pollMs: 20000, 
+  pollMs: 20000, // 20 seconden = 3 calls/min (ruim onder de 800/dag limiet)
 };
 
 export const isCrypto = (sym) => sym.endsWith('USDT') || sym.endsWith('BUSD');

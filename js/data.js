@@ -63,48 +63,36 @@ export async function getBars(symbol, tf, n) {
     }
   }
 
-  // 2. Aandelen: Finnhub (gratis key, CORS OK)
-  if (!bars && CFG.finnhubKey && CFG.finnhubKey !== 'PLAK_HIER_JE_FINNHUB_KEY') {
+  // 2. Aandelen: Twelve Data (gratis key, staat browser-aanroepen toe)
+  if (!bars && CFG.twelveDataKey && CFG.twelveDataKey !== 'PLAK_HIER_JE_TWELVE_DATA_KEY') {
     try {
-      // Finnhub resolution: 1, 5, 15, 30, 60, D, W, M
-      let resolution = '5';
-      if (tf === 1) resolution = '1';
-      else if (tf === 15) resolution = '15';
-      else if (tf === 30) resolution = '30';
-      else if (tf === 60) resolution = '60';
-      else if (tf >= 1440) resolution = 'D';
-
-      const to = Math.floor(Date.now() / 1000);
-      const from = to - (n * tf * 60);
-
-      const url = 'https://finnhub.io/api/v1/stock/candle?symbol=' + symbol + 
-                  '&resolution=' + resolution + 
-                  '&from=' + from + 
-                  '&to=' + to + 
-                  '&token=' + CFG.finnhubKey;
+      const url = 'https://api.twelvedata.com/time_series?symbol=' + symbol + 
+                  '&interval=' + tf + 'min&outputsize=' + Math.min(n, 800) + 
+                  '&apikey=' + CFG.twelveDataKey;
       
       const r = await fetch(url);
       const j = await r.json();
       
-      if (j.s === 'no_data' || j.s === 'error') {
-        throw new Error('Finnhub: ' + (j.s === 'no_data' ? 'Geen data in dit tijdsbestek' : 'Ongeldige key of symbool'));
+      if (j.status === 'error') {
+        throw new Error(j.message || 'Twelve Data error');
       }
       
-      if (j.s === 'ok' && j.t && j.t.length > 0) {
-        bars = j.t.map(function(t, i) {
+      if (j.values && Array.isArray(j.values)) {
+        // Twelve Data geeft data van nieuw naar oud. Wij moeten dit omdraaien!
+        bars = j.values.map(function(b) {
           return {
-            t: t * 1000, // Finnhub geeft seconden, wij hebben milliseconden nodig
-            o: j.o[i],
-            h: j.h[i],
-            l: j.l[i],
-            c: j.c[i],
-            v: j.v[i]
+            t: Date.parse(b.datetime.replace(' ', 'T') + 'Z'),
+            o: +b.open,
+            h: +b.high,
+            l: +b.low,
+            c: +b.close,
+            v: +b.volume
           };
-        });
-        source = 'Finnhub';
+        }).reverse(); // <-- CRUCIAAL: Omdraaien naar oud -> nieuw
+        source = 'Twelve Data';
       }
     } catch (e) {
-      console.warn('Finnhub failed:', e.message);
+      console.warn('Twelve Data failed:', e.message);
     }
   }
 
@@ -112,8 +100,8 @@ export async function getBars(symbol, tf, n) {
     if (cached) {
       return { bars: cached.bars, source: cached.source, stale: true };
     }
-    if (!CFG.finnhubKey || CFG.finnhubKey === 'PLAK_HIER_JE_FINNHUB_KEY') {
-      throw new Error('Vul je gratis Finnhub API key in in js/config.js');
+    if (!CFG.twelveDataKey || CFG.twelveDataKey === 'PLAK_HIER_JE_TWELVE_DATA_KEY') {
+      throw new Error('Vul je gratis Twelve Data key in in js/config.js');
     }
     throw new Error('Geen data voor ' + symbol);
   }

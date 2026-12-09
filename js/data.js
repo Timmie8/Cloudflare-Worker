@@ -1,4 +1,4 @@
-import { CFG } from './config.js';
+import { CFG, isCrypto } from './config.js';
 
 const mem = new Map();
 
@@ -34,7 +34,7 @@ export function sessionStart(t) {
 
 export async function getBars(symbol, tf, n) {
   if (tf === undefined) tf = CFG.baseTf;
-  if (n === undefined) n = 3000;
+  if (n === undefined) n = 1000;
 
   const key = symbol + ':' + tf;
   const cached = mem.get(key);
@@ -46,72 +46,63 @@ export async function getBars(symbol, tf, n) {
   let bars = null;
   let source = null;
 
-  // Yahoo Finance via CORS proxy
-  try {
-    const range = tf <= 5 ? '5d' : '1mo';
-    const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' 
-      + symbol + '?interval=' + tf + 'm&range=' + range;
-    
-    // Gebruik publieke CORS proxy (geen worker nodig)
-    const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(yahooUrl);
-    
-    const r = await fetch(proxyUrl);
-    const j = await r.json();
-    
-    const result = j.chart && j.chart.result && j.chart.result[0];
-    if (!result) {
-      throw new Error('geen data');
+  // 1. Crypto: Direct naar Binance (werkt altijd, geen key, CORS OK)
+  if (isCrypto(symbol)) {
+    try {
+      const url = 'https://api.binance.com/api/v3/klines?symbol=' + symbol + '&interval=' + tf + 'm&limit=' + Math.min(n, 1000);
+      const r = await fetch(url);
+      const j = await r.json();
+      if (Array.isArray(j)) {
+        bars = j.map(function(k) {
+          return { t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] };
+        });
+        source = 'Binance';
+      }
+    } catch (e) {
+      console.warn('Binance failed:', e.message);
     }
-    
-    const q = result.indicators.quote[0];
-    bars = result.timestamp.map(function(t, i) {
-      return {
-        t: t * 1000,
-        o: q.open[i],
-        h: q.high[i],
-        l: q.low[i],
-        c: q.close[i],
-        v: q.volume[i] || 0
-      };
-    }).filter(function(b) {
-      return b.o != null && b.h != null;
-    });
-    
-    source = 'Yahoo Finance';
-  } catch (e) {
-    console.warn('Yahoo failed:', e.message);
   }
 
-  // Fallback naar Finnhub als key aanwezig
-  if ((!bars || !bars.length) && CFG.finnhubKey) {
+  // 2. Aandelen: Finnhub (gratis key, CORS OK)
+  if (!bars && CFG.finnhubKey && CFG.finnhubKey !== 'PLAK_HIER_JE_FINNHUB_KEY') {
     try {
-      const resolution = tf <= 1 ? '1' : tf <= 5 ? '5' : tf <= 15 ? '15' : '60';
+      // Finnhub resolution: 1, 5, 15, 30, 60, D, W, M
+      let resolution = '5';
+      if (tf === 1) resolution = '1';
+      else if (tf === 15) resolution = '15';
+      else if (tf === 30) resolution = '30';
+      else if (tf === 60) resolution = '60';
+      else if (tf >= 1440) resolution = 'D';
+
       const to = Math.floor(Date.now() / 1000);
-      const from = to - n * tf * 60;
-      const finnhubUrl = 'https://finnhub.io/api/v1/stock/candle'
-        + '?symbol=' + symbol + '&resolution=' + resolution 
-        + '&from=' + from + '&to=' + to + '&token=' + CFG.finnhubKey;
+      const from = to - (n * tf * 60);
+
+      const url = 'https://finnhub.io/api/v1/stock/candle?symbol=' + symbol + 
+                  '&resolution=' + resolution + 
+                  '&from=' + from + 
+                  '&to=' + to + 
+                  '&token=' + CFG.finnhubKey;
       
-      const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(finnhubUrl);
-      const r = await fetch(proxyUrl);
+      const r = await fetch(url);
       const j = await r.json();
       
-      if (j.s !== 'ok') {
-        throw new Error('finnhub error');
+      if (j.s === 'no_data' || j.s === 'error') {
+        throw new Error('Finnhub: ' + (j.s === 'no_data' ? 'Geen data in dit tijdsbestek' : 'Ongeldige key of symbool'));
       }
       
-      bars = j.t.map(function(t, i) {
-        return {
-          t: t * 1000,
-          o: j.o[i],
-          h: j.h[i],
-          l: j.l[i],
-          c: j.c[i],
-          v: j.v[i]
-        };
-      });
-      
-      source = 'Finnhub';
+      if (j.s === 'ok' && j.t && j.t.length > 0) {
+        bars = j.t.map(function(t, i) {
+          return {
+            t: t * 1000, // Finnhub geeft seconden, wij hebben milliseconden nodig
+            o: j.o[i],
+            h: j.h[i],
+            l: j.l[i],
+            c: j.c[i],
+            v: j.v[i]
+          };
+        });
+        source = 'Finnhub';
+      }
     } catch (e) {
       console.warn('Finnhub failed:', e.message);
     }
@@ -120,6 +111,9 @@ export async function getBars(symbol, tf, n) {
   if (!bars || !bars.length) {
     if (cached) {
       return { bars: cached.bars, source: cached.source, stale: true };
+    }
+    if (!CFG.finnhubKey || CFG.finnhubKey === 'PLAK_HIER_JE_FINNHUB_KEY') {
+      throw new Error('Vul je gratis Finnhub API key in in js/config.js');
     }
     throw new Error('Geen data voor ' + symbol);
   }
@@ -141,18 +135,9 @@ export function resample(bars, tfMin, anchorFn) {
     const bucketKey = anchor + k * step;
 
     if (bucketKey !== bucket) {
-      if (cur) {
-        out.push(cur);
-      }
+      if (cur) out.push(cur);
       bucket = bucketKey;
-      cur = {
-        t: bucketKey,
-        o: b.o,
-        h: b.h,
-        l: b.l,
-        c: b.c,
-        v: b.v
-      };
+      cur = { t: bucketKey, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v };
     } else {
       if (b.h > cur.h) cur.h = b.h;
       if (b.l < cur.l) cur.l = b.l;
@@ -160,10 +145,7 @@ export function resample(bars, tfMin, anchorFn) {
       cur.v = cur.v + b.v;
     }
   }
-
-  if (cur) {
-    out.push(cur);
-  }
+  if (cur) out.push(cur);
   return out;
 }
 
@@ -172,9 +154,7 @@ export function bySession(bars) {
   for (let i = 0; i < bars.length; i++) {
     const b = bars[i];
     const d = etParts(b.t).date;
-    if (!m.has(d)) {
-      m.set(d, []);
-    }
+    if (!m.has(d)) m.set(d, []);
     m.get(d).push(b);
   }
   return m;

@@ -46,7 +46,7 @@ export async function getBars(symbol, tf, n) {
   let bars = null;
   let source = null;
 
-  // 1. Crypto: Direct naar Binance (werkt altijd, geen key, CORS OK)
+  // 1. Crypto: Binance
   if (isCrypto(symbol)) {
     try {
       const url = 'https://api.binance.com/api/v3/klines?symbol=' + symbol + '&interval=' + tf + 'm&limit=' + Math.min(n, 1000);
@@ -63,12 +63,12 @@ export async function getBars(symbol, tf, n) {
     }
   }
 
-  // 2. Aandelen: Twelve Data (gratis key, staat browser-aanroepen toe)
+  // 2. Aandelen: Twelve Data (MET UTC FIX)
   if (!bars && CFG.twelveDataKey && CFG.twelveDataKey !== 'PLAK_HIER_JE_TWELVE_DATA_KEY') {
     try {
       const url = 'https://api.twelvedata.com/time_series?symbol=' + symbol + 
                   '&interval=' + tf + 'min&outputsize=' + Math.min(n, 800) + 
-                  '&apikey=' + CFG.twelveDataKey;
+                  '&timezone=UTC&apikey=' + CFG.twelveDataKey; // <-- UTC TOEGEVOEGD
       
       const r = await fetch(url);
       const j = await r.json();
@@ -78,17 +78,17 @@ export async function getBars(symbol, tf, n) {
       }
       
       if (j.values && Array.isArray(j.values)) {
-        // Twelve Data geeft data van nieuw naar oud. Wij moeten dit omdraaien!
         bars = j.values.map(function(b) {
           return {
-            t: Date.parse(b.datetime.replace(' ', 'T') + 'Z'),
+            // Twelve Data UTC formaat is "YYYY-MM-DD HH:MM:SS", voeg 'Z' toe voor JS Date
+            t: Date.parse(b.datetime + 'Z'), 
             o: +b.open,
             h: +b.high,
             l: +b.low,
             c: +b.close,
             v: +b.volume
           };
-        }).reverse(); // <-- CRUCIAAL: Omdraaien naar oud -> nieuw
+        }).reverse();
         source = 'Twelve Data';
       }
     } catch (e) {
@@ -101,7 +101,7 @@ export async function getBars(symbol, tf, n) {
       return { bars: cached.bars, source: cached.source, stale: true };
     }
     if (!CFG.twelveDataKey || CFG.twelveDataKey === 'PLAK_HIER_JE_TWELVE_DATA_KEY') {
-      throw new Error('Vul je gratis Twelve Data key in in js/config.js');
+      throw new Error('Vul je Twelve Data key in in js/config.js');
     }
     throw new Error('Geen data voor ' + symbol);
   }

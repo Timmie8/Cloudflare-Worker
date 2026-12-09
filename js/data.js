@@ -1,8 +1,8 @@
-import { CFG, isDemo, isCrypto, isStock } from './config.js';
+import { CFG } from './config.js';
 
 const mem = new Map();
 
-// --- US/Eastern helpers (DST-veilig) ---
+// --- US/Eastern helpers ---
 const etFmt = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour12: false,
   year: 'numeric', month: '2-digit', day: '2-digit',
@@ -23,119 +23,53 @@ export function sessionStart(t) {
   return guess + (570 - g) * 60000;
 }
 
-// --- Feed met fallback chain ---
+// --- Feed ---
 export async function getBars(symbol, tf = CFG.baseTf, n = 3000) {
+  if (!CFG.worker) {
+    throw new Error('Worker URL ontbreekt. Deploy de Cloudflare Worker en vul CFG.worker in.');
+  }
+
   const key = `${symbol}:${tf}`;
   const c = mem.get(key);
-  if (c && Date.now() - c.at < (isDemo() ? CFG.demoPollMs : CFG.pollMs))
+  if (c && Date.now() - c.at < CFG.pollMs)
     return { bars: c.bars, source: c.source, stale: false };
 
   let bars, source;
 
-  // Probeer in volgorde: Binance → Yahoo → Finnhub
-  const attempts = [];
-
-  if (isCrypto(symbol)) {
-    attempts.push(() => binance(symbol, tf, n));
+  // Probeer Yahoo via worker
+  try {
+    const r = await fetch(`${CFG.worker}/yahoo?symbol=${symbol}&tf=${tf}&n=${n}`);
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    bars = j.bars;
+    source = 'Yahoo Finance';
+  } catch (e) {
+    console.warn('Yahoo failed:', e.message);
   }
 
-  if (isStock(symbol) || isCrypto(symbol)) {
-    attempts.push(() => yahoo(symbol, tf, n));
-    if (CFG.finnhubKey) attempts.push(() => finnhub(symbol, tf, n));
-  }
-
-  for (const attempt of attempts) {
+  // Fallback naar Finnhub als key aanwezig
+  if (!bars?.length && CFG.finnhubKey) {
     try {
-      bars = await attempt();
-      if (bars?.length) {
-        source = attempt.name || 'unknown';
-        break;
-      }
+      const r = await fetch(`${CFG.worker}/finnhub?symbol=${symbol}&tf=${tf}&n=${n}`);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      bars = j.bars;
+      source = 'Finnhub';
     } catch (e) {
-      console.warn(`Data source failed:`, e.message);
+      console.warn('Finnhub failed:', e.message);
     }
   }
 
   if (!bars?.length) {
     if (c) return { bars: c.bars, source: c.source, stale: true };
-    throw new Error(`Geen data voor ${symbol}. Probeer een ander symbool.`);
+    throw new Error(`Geen data voor ${symbol}.`);
   }
 
   mem.set(key, { at: Date.now(), bars, source, stale: false });
   return { bars, source, stale: false };
 }
 
-// --- Binance (crypto, geen key) ---
-async function binance(symbol, tf, n) {
-  const url = `https://api.binance.com/api/v3/klines`
-    + `?symbol=${symbol}&interval=${tf}m&limit=${Math.min(n, 1000)}`;
-  const j = await (await fetch(url)).json();
-  if (!Array.isArray(j)) throw new Error('Binance: ongeldig symbool');
-  return j.map(k => ({
-    t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5]
-  }));
-}
-
-// --- Yahoo Finance (gratis, geen key, via worker of direct) ---
-async function yahoo(symbol, tf, n) {
-  const range = tf <= 1 ? '5d' : tf <= 5 ? '5d' : '1mo';
-  let url;
-
-  if (isDemo() && !CFG.worker) {
-    // Directe Yahoo call (kan CORS issues geven)
-    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}`
-      + `?interval=${tf}m&range=${range}`;
-    const j = await (await fetch(url, {
-      headers: { 'user-agent': 'Mozilla/5.0' }
-    })).json();
-    return parseYahoo(j);
-  } else {
-    // Via worker (voorkomt CORS)
-    url = `${CFG.worker}/yahoo?symbol=${symbol}&tf=${tf}&range=${range}`;
-    const j = await (await fetch(url)).json();
-    return parseYahoo(j);
-  }
-}
-
-function parseYahoo(j) {
-  const r = j.chart?.result?.[0];
-  if (!r) throw new Error('Yahoo: geen data');
-  const q = r.indicators.quote[0];
-  if (!q?.open?.length) throw new Error('Yahoo: lege data');
-  return r.timestamp.map((t, i) => ({
-    t: t * 1000,
-    o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i],
-    v: q.volume[i] || 0
-  })).filter(b => b.o != null && b.h != null);
-}
-
-// --- Finnhub (vereist key, gratis tier) ---
-async function finnhub(symbol, tf, n) {
-  if (!CFG.finnhubKey) throw new Error('Finnhub: geen key');
-
-  const resolution = tf <= 1 ? '1' : tf <= 5 ? '5' : tf <= 15 ? '15' : '60';
-  const to = Math.floor(Date.now() / 1000);
-  const from = to - n * tf * 60;
-
-  let url;
-  if (isDemo() && !CFG.worker) {
-    url = `https://finnhub.io/api/v1/stock/candle`
-      + `?symbol=${symbol}&resolution=${resolution}&from=${from}&to=${to}`
-      + `&token=${CFG.finnhubKey}`;
-  } else {
-    url = `${CFG.worker}/finnhub?symbol=${symbol}&tf=${tf}&n=${n}`;
-  }
-
-  const j = await (await fetch(url)).json();
-  if (j.s !== 'ok') throw new Error(`Finnhub: ${j.s || 'error'}`);
-
-  return j.t.map((t, i) => ({
-    t: t * 1000,
-    o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i]
-  }));
-}
-
-// --- Resample: één basisfeed → alle horizons, sessie-geankerd ---
+// --- Resample ---
 export function resample(bars, tfMin, anchorFn) {
   const out = []; const step = tfMin * 60000;
   let cur = null, bucket = -Infinity;
@@ -165,5 +99,7 @@ export function bySession(bars) {
     if (!m.has(d)) m.set(d, []);
     m.get(d).push(b);
   }
+  return m;
+}
   return m;
 }

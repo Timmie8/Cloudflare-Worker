@@ -36,9 +36,6 @@ export async function getBars(symbol, tf, n) {
   if (tf === undefined) tf = CFG.baseTf;
   if (n === undefined) n = 3000;
 
-  if (!CFG.worker) {
-    throw new Error('Worker URL ontbreekt in config.js');
-  }
 
   const key = symbol + ':' + tf;
   const cached = mem.get(key);
@@ -51,7 +48,9 @@ export async function getBars(symbol, tf, n) {
   let source = null;
 
   try {
-    const url = CFG.worker + '/yahoo?symbol=' + symbol + '&tf=' + tf + '&n=' + n;
+    const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + symbol + '?interval=' + tf + 'm&range=5d';
+const proxyUrl = 'https://corsproxy.io/?' + encodeURIComponent(yahooUrl);
+const r = await fetch(proxyUrl);
     const r = await fetch(url);
     const j = await r.json();
     if (j.error) {

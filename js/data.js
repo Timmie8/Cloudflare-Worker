@@ -36,7 +36,6 @@ export async function getBars(symbol, tf, n) {
   if (tf === undefined) tf = CFG.baseTf;
   if (n === undefined) n = 3000;
 
-
   const key = symbol + ':' + tf;
   const cached = mem.get(key);
 
@@ -47,30 +46,71 @@ export async function getBars(symbol, tf, n) {
   let bars = null;
   let source = null;
 
+  // Yahoo Finance via CORS proxy
   try {
-    const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + symbol + '?interval=' + tf + 'm&range=5d';
-const proxyUrl = 'https://corsproxy.io/?' + encodeURIComponent(yahooUrl);
-const r = await fetch(proxyUrl);
-    const r = await fetch(url);
+    const range = tf <= 5 ? '5d' : '1mo';
+    const yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' 
+      + symbol + '?interval=' + tf + 'm&range=' + range;
+    
+    // Gebruik publieke CORS proxy (geen worker nodig)
+    const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(yahooUrl);
+    
+    const r = await fetch(proxyUrl);
     const j = await r.json();
-    if (j.error) {
-      throw new Error(j.error);
+    
+    const result = j.chart && j.chart.result && j.chart.result[0];
+    if (!result) {
+      throw new Error('geen data');
     }
-    bars = j.bars;
+    
+    const q = result.indicators.quote[0];
+    bars = result.timestamp.map(function(t, i) {
+      return {
+        t: t * 1000,
+        o: q.open[i],
+        h: q.high[i],
+        l: q.low[i],
+        c: q.close[i],
+        v: q.volume[i] || 0
+      };
+    }).filter(function(b) {
+      return b.o != null && b.h != null;
+    });
+    
     source = 'Yahoo Finance';
   } catch (e) {
     console.warn('Yahoo failed:', e.message);
   }
 
+  // Fallback naar Finnhub als key aanwezig
   if ((!bars || !bars.length) && CFG.finnhubKey) {
     try {
-      const url = CFG.worker + '/finnhub?symbol=' + symbol + '&tf=' + tf + '&n=' + n;
-      const r = await fetch(url);
+      const resolution = tf <= 1 ? '1' : tf <= 5 ? '5' : tf <= 15 ? '15' : '60';
+      const to = Math.floor(Date.now() / 1000);
+      const from = to - n * tf * 60;
+      const finnhubUrl = 'https://finnhub.io/api/v1/stock/candle'
+        + '?symbol=' + symbol + '&resolution=' + resolution 
+        + '&from=' + from + '&to=' + to + '&token=' + CFG.finnhubKey;
+      
+      const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(finnhubUrl);
+      const r = await fetch(proxyUrl);
       const j = await r.json();
-      if (j.error) {
-        throw new Error(j.error);
+      
+      if (j.s !== 'ok') {
+        throw new Error('finnhub error');
       }
-      bars = j.bars;
+      
+      bars = j.t.map(function(t, i) {
+        return {
+          t: t * 1000,
+          o: j.o[i],
+          h: j.h[i],
+          l: j.l[i],
+          c: j.c[i],
+          v: j.v[i]
+        };
+      });
+      
       source = 'Finnhub';
     } catch (e) {
       console.warn('Finnhub failed:', e.message);

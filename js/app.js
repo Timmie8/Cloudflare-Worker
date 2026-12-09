@@ -8,16 +8,14 @@ import { buildDataset } from './model.js';
 import { evaluate } from './signals.js';
 import { mountChart, render, drawOC } from './ui.js';
 
-// --- Helper functie bovenaan ---
-const $ = id => document.getElementById(id);
+const $ = (id) => document.getElementById(id);
 
 const view = mountChart($('chart'));
 
-// --- Symbol input ---
 const symbolInput = $('symbol');
 const datalist = $('symbols');
 
-CFG.symbols.forEach(s => {
+CFG.symbols.forEach((s) => {
   const o = document.createElement('option');
   o.value = s;
   datalist.appendChild(o);
@@ -29,8 +27,8 @@ symbolInput.value = currentSymbol;
 symbolInput.addEventListener('change', () => {
   const sym = symbolInput.value.toUpperCase().trim();
   if (!sym) return;
-  if (!/^[A-Z]{1,5}$/.test(sym)) {
-    alert('Ongeldig symbool. Gebruik bijv. AAPL, NVDA, TSLA');
+  if (!/^[A-Z]{1,5}$/.test(sym) && !sym.endsWith('USDT')) {
+    alert('Ongeldig symbool. Gebruik bijv. AAPL, NVDA of BTCUSDT');
     symbolInput.value = currentSymbol;
     return;
   }
@@ -45,7 +43,6 @@ symbolInput.addEventListener('keydown', (e) => {
   }
 });
 
-// --- De lijm: ctxAt(i) bouwt de volledige context voor bar i ---
 function buildCtxAt(bars) {
   const A = atr(bars, CFG.atrLen);
   const emaFast = ema(bars.map(b => b.c), 9);
@@ -55,6 +52,7 @@ function buildCtxAt(bars) {
   const rvolAll = rvolSeries(sessions, todayKey);
 
   const profileCache = new Map();
+
   function profileAt(i) {
     const bucket = Math.floor(i / 6) * 6;
     if (profileCache.has(bucket)) return profileCache.get(bucket);
@@ -78,8 +76,10 @@ function buildCtxAt(bars) {
     const slice = bars.slice(0, i + 1);
     const r15 = resample(slice, 15, sessionStart);
     const r60 = resample(slice, 60, sessionStart);
-    const ctxFor = (sub) => {
-      const j = sub.length - 1; if (j < 25) return null;
+
+    function ctxFor(sub) {
+      const j = sub.length - 1;
+      if (j < 25) return null;
       const subA = atr(sub, CFG.atrLen);
       const subSessions = bySession(sub);
       const subToday = [...subSessions.keys()].pop();
@@ -98,7 +98,8 @@ function buildCtxAt(bars) {
         emaSlow: ema(sub.map(b => b.c), 21),
         trending,
       };
-    };
+    }
+
     return {
       15: { bars: r15, ctx: ctxFor(r15) },
       60: { bars: r60, ctx: ctxFor(r60) }
@@ -129,25 +130,28 @@ function buildCtxAt(bars) {
 async function refresh() {
   try {
     const { bars, source, stale } = await getBars(currentSymbol);
-    if (!bars?.length) throw new Error('Geen data ontvangen');
+    if (!bars || !bars.length) throw new Error('Geen data ontvangen');
 
     const sourceLabel = {
-      yahoo: 'Yahoo Finance',
-      finnhub: 'Finnhub',
-      polygon: 'Polygon'
+      'Binance': 'Binance',
+      'Twelve Data': 'Twelve Data'
     }[source] || source;
+    
     $('feed').textContent = `${sourceLabel}${stale ? ' (stale)' : ''}`;
     $('feed').style.color = stale ? '#9e6a03' : '';
 
     const ctxAt = buildCtxAt(bars);
 
-    const currentDs = buildDataset(bars, i => {
+    const currentDs = buildDataset(bars, (i) => {
       const c = ctxAt(i);
       if (!c) return null;
       const pats = detectPatterns(bars.slice(0, i + 1), c);
       c.fused = fuse(pats);
       return c;
     });
+
+    // DEBUG: Check of de dataset daadwerkelijk data bevat
+    console.log('Dataset size:', currentDs ? currentDs.X.length : 0, 'bars');
 
     const sig = currentDs ? evaluate(currentSymbol, bars, ctxAt, currentDs, false) : null;
     const lastCtx = ctxAt(bars.length - 1);
@@ -164,24 +168,27 @@ async function refresh() {
 }
 
 function updatePanel(sig, ctx) {
+  // Veilige fallback als sig null is
+  if (!sig) sig = { state: 'NONE', scores: {}, fused: 0, oc: [], best: null, gates: {} };
+
   const state = $('state');
-  state.className = 'pill ' + (sig?.state || 'none').toLowerCase();
-  state.textContent = sig?.state || '—';
+  state.className = 'pill ' + (sig.state || 'none').toLowerCase();
+  state.textContent = sig.state || '—';
 
-  $('s5').textContent = sig?.scores?.[5]?.toFixed(2) ?? '—';
-  $('s15').textContent = sig?.scores?.[15]?.toFixed(2) ?? '—';
-  $('s60').textContent = sig?.scores?.[60]?.toFixed(2) ?? '—';
-  $('sf').textContent = sig?.fused?.toFixed(2) ?? '—';
+  $('s5').textContent = sig.scores[5] !== undefined ? sig.scores[5].toFixed(2) : '—';
+  $('s15').textContent = sig.scores[15] !== undefined ? sig.scores[15].toFixed(2) : '—';
+  $('s60').textContent = sig.scores[60] !== undefined ? sig.scores[60].toFixed(2) : '—';
+  $('sf').textContent = sig.fused !== undefined ? sig.fused.toFixed(2) : '—';
 
-  $('entry').textContent = sig?.entry?.toFixed(2) ?? '—';
-  $('stop').textContent = sig?.stop?.toFixed(2) ?? '—';
-  $('target').textContent = sig?.target?.toFixed(2) ?? '—';
-  $('tstop').textContent = sig ? `${sig.timeStopBars * CFG.baseTf}m` : '—';
-  $('pats').textContent = sig?.patterns?.join(', ') || '—';
+  $('entry').textContent = sig.entry !== undefined ? sig.entry.toFixed(2) : '—';
+  $('stop').textContent = sig.stop !== undefined ? sig.stop.toFixed(2) : '—';
+  $('target').textContent = sig.target !== undefined ? sig.target.toFixed(2) : '—';
+  $('tstop').textContent = sig.timeStopBars ? `${sig.timeStopBars * CFG.baseTf}m` : '—';
+  $('pats').textContent = sig.patterns && sig.patterns.length ? sig.patterns.join(', ') : '—';
 
   const gates = $('gates');
   gates.innerHTML = '';
-  if (sig?.gates) {
+  if (sig.gates) {
     Object.entries(sig.gates).forEach(([k, v]) => {
       const s = document.createElement('span');
       s.className = v ? 'on' : 'off';
@@ -190,12 +197,11 @@ function updatePanel(sig, ctx) {
     });
   }
 
-  $('best').textContent = sig?.best
+  $('best').textContent = sig.best
     ? `${sig.best.minutes}m · LCB ${sig.best.lcb.toFixed(2)}R · n=${sig.best.nEff}`
-    : '—';
+    : 'Wacht op data...';
 }
 
-// --- Start ---
 $('refresh').addEventListener('click', refresh);
 refresh();
 setInterval(refresh, CFG.pollMs);
